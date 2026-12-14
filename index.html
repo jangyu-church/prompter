@@ -278,7 +278,6 @@
     }
     #show-header-btn:hover { opacity: 1; }
 
-    /* 팝업 모달 (사용법 / 바탕화면 설치 안내) */
     .modal-backdrop {
       display: none;
       position: fixed;
@@ -430,7 +429,7 @@
     </div>
   </div>
 
-  <!-- 바탕화면 설치 안내 모달 (자동 설치 미지원 브라우저용) -->
+  <!-- 바탕화면 설치 안내 모달 -->
   <div class="modal-backdrop" id="install-modal">
     <div class="modal-box">
       <h2>📲 바탕화면에 바로가기 만들기 <button class="modal-close" data-close="install-modal">✕</button></h2>
@@ -449,7 +448,6 @@
   </div>
 
   <script>
-    // PWA 서비스 워커 등록
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('sw.js').catch(() => {});
     }
@@ -461,16 +459,14 @@
     });
 
     const DEFAULT_SCRIPT = `[밝게 웃으며 카메라 응시]
-안녕하세요! 오늘은 제가 직접 만든 스마트 프롬프터로 방송 녹화를 진행해 보겠습니다.
+안녕하세요! 오늘은 제가 직접 만든 스마트 프롬프터로 방송 녹화를 진행해 보겠습니다.`;
 
-이 프롬프터는 자동 스크롤은 물론이고, 제가 말하는 목소리를 인식해서 읽는 속도에 맞춰 화면이 자동으로 따라옵니다.
-
-(잠시 멈추고 숨 고르기)
-
-중간에 애드리브를 하거나 잠시 쉬어가도 대본이 먼저 지나가 버리지 않아서 정말 편하게 녹화할 수 있습니다.
-[강조] 단어를 클릭하면 그 위치부터 바로 다시 시작할 수도 있어요!
-
-자, 그럼 지금부터 본격적인 촬영을 시작해 볼까요?`;
+    // 흔한 한국어 종결어미(단독으로 점프 방지용)
+    const COMMON_ENDINGS = new Set([
+      '입니다', '습니다', '합니다', '십니다', '십니까', '습니까', '입니까', '합니까',
+      '습니다', '겠습니다', '있습니다', '없습니다', '보겠습니다', '것입니다',
+      '니다', '니까', '까요', '에서', '으로', '하고', '하는', '있는', '없는', '까지', '부터'
+    ]);
 
     const topBar = document.getElementById('top-bar');
     const showHeaderBtn = document.getElementById('show-header-btn');
@@ -514,7 +510,6 @@
     const statusText = document.getElementById('status-text');
     const recTimer = document.getElementById('rec-timer');
 
-    // 모달 열기/닫기
     helpBtn.addEventListener('click', () => helpModal.classList.add('open'));
     installBtn.addEventListener('click', async () => {
       if (deferredPrompt) {
@@ -558,6 +553,7 @@
     let currentWordIdx = 0;
     let currentCharIdx = 0;
     let lastScrolledOffsetTop = -1;
+    let prevCleanSpoken = '';
     let recognition = null;
 
     const savedScript = localStorage.getItem('smart_prompter_script');
@@ -686,6 +682,7 @@
       currentWordIdx = idx;
       currentCharIdx = wordStartCharIdx[idx] || 0;
       lastScrolledOffsetTop = -1;
+      prevCleanSpoken = '';
       updateWordHighlight();
       scrollToWord(idx, true);
     }
@@ -768,6 +765,7 @@
       else runWithCountdown(startAutoScroll);
     });
 
+    // --- v3 정밀 한국어 음성 추적 엔진 (오점프 완벽 차단) ---
     function startVoiceRecognition() {
       const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!SpeechRecognition) {
@@ -784,6 +782,7 @@
 
       recognition.onstart = () => {
         isVoiceMode = true;
+        prevCleanSpoken = '';
         voiceBtn.textContent = '🎙️ 음성 추적 ON';
         voiceBtn.classList.add('danger');
         micDot.classList.add('listening');
@@ -795,12 +794,9 @@
       recognition.onresult = (event) => {
         if (cleanScript.length === 0) return;
 
-        let rawTranscript = '';
-        const startIdx = Math.max(0, event.results.length - 2);
-        for (let i = startIdx; i < event.results.length; i++) {
-          rawTranscript += event.results[i][0].transcript + ' ';
-        }
-        rawTranscript = rawTranscript.trim();
+        // 가장 최근 인식 블록만 사용 (이전 문장 재매칭 방지)
+        const lastResult = event.results[event.results.length - 1];
+        const rawTranscript = lastResult[0].transcript.trim();
 
         if (rawTranscript) {
           const preview = rawTranscript.length > 26 ? '...' + rawTranscript.slice(-26) : rawTranscript;
@@ -810,34 +806,61 @@
         const cleanSpoken = normalizeText(rawTranscript);
         if (cleanSpoken.length < 2) return;
 
-        const windowStart = currentCharIdx;
-        const windowEnd = Math.min(cleanScript.length, currentCharIdx + 75);
-        const windowStr = cleanScript.slice(windowStart, windowEnd);
+        // 직전과 똑같은 텍스트가 다시 들어오면 무시 (확정 이벤트 중복 점프 방지)
+        if (cleanSpoken === prevCleanSpoken) return;
+        prevCleanSpoken = cleanSpoken;
+
+        // 방금 읽고 지나간 직전 16글자 구간에 그대로 걸리면 이미 읽은 말이므로 패스
+        const behindStart = Math.max(0, currentCharIdx - 16);
+        const behindStr = cleanScript.slice(behindStart, currentCharIdx);
+        const tail4 = cleanSpoken.slice(-4);
+        if (tail4.length === 4 && behindStr.includes(tail4)) {
+          return;
+        }
+
+        // 1단계: 바로 앞 26글자(현재 줄~다음 줄 초입) 내에서 정밀 탐색
+        const nearEnd = Math.min(cleanScript.length, currentCharIdx + 26);
+        const nearStr = cleanScript.slice(currentCharIdx, nearEnd);
+
+        // 2단계: 소제목 등을 건너뛰었을 때를 대비한 45글자 확장 탐색 (5~6글자 이상 일치 시만 허용)
+        const farEnd = Math.min(cleanScript.length, currentCharIdx + 45);
+        const farStr = cleanScript.slice(currentCharIdx, farEnd);
 
         let matchedEndChar = -1;
 
+        // 긴 덩어리(6 -> 5 -> 4 -> 3글자)부터 우선 매칭
         outer:
-        for (const len of [5, 4, 3]) {
-          for (let offset = 0; offset <= 3; offset++) {
+        for (const len of [6, 5, 4, 3]) {
+          for (let offset = 0; offset <= 2; offset++) {
             const endPos = cleanSpoken.length - offset;
             const startPos = endPos - len;
             if (startPos < 0) continue;
 
             const chunk = cleanSpoken.slice(startPos, endPos);
-            const foundPos = windowStr.indexOf(chunk);
+
+            // 흔한 어미('입니다', '습니다' 등)는 단독 점프 금지
+            if (len <= 4 && COMMON_ENDINGS.has(chunk)) continue;
+
+            // 5~6글자는 45글자 범위, 3~4글자는 26글자 범위 안에서만 탐색
+            const searchStr = len >= 5 ? farStr : nearStr;
+            const foundPos = searchStr.indexOf(chunk);
+
             if (foundPos !== -1) {
-              matchedEndChar = windowStart + foundPos + len;
+              matchedEndChar = currentCharIdx + foundPos + len;
               break outer;
             }
           }
         }
 
+        // 아주 짧은 2글자 단어는 바로 눈앞 10글자 이내에서만, 흔한 어미가 아닐 때만 허용
         if (matchedEndChar === -1 && cleanSpoken.length >= 2) {
-          const shortWindow = windowStr.slice(0, 18);
           const chunk2 = cleanSpoken.slice(-2);
-          const foundPos = shortWindow.indexOf(chunk2);
-          if (foundPos !== -1) {
-            matchedEndChar = windowStart + foundPos + 2;
+          if (!COMMON_ENDINGS.has(chunk2)) {
+            const veryNear = nearStr.slice(0, 10);
+            const foundPos = veryNear.indexOf(chunk2);
+            if (foundPos !== -1) {
+              matchedEndChar = currentCharIdx + foundPos + 2;
+            }
           }
         }
 
@@ -921,6 +944,7 @@
       currentWordIdx = 0;
       currentCharIdx = 0;
       lastScrolledOffsetTop = -1;
+      prevCleanSpoken = '';
       elapsedSeconds = 0;
       recTimer.textContent = '00:00';
       updateWordHighlight();
