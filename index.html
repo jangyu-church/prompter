@@ -30,7 +30,6 @@
       user-select: none;
     }
 
-    /* 상단 컨트롤 바 */
     header {
       background: var(--panel-bg);
       border-bottom: 1px solid var(--border);
@@ -41,12 +40,9 @@
       justify-content: space-between;
       gap: 10px;
       z-index: 100;
-      transition: transform 0.25s ease;
     }
 
-    header.hidden {
-      display: none;
-    }
+    header.hidden { display: none; }
 
     .group {
       display: flex;
@@ -103,7 +99,6 @@
       border: 1px solid var(--border);
     }
 
-    /* 메인 영역 */
     main {
       flex: 1;
       position: relative;
@@ -111,7 +106,6 @@
       overflow: hidden;
     }
 
-    /* 대본 편집 모드 */
     #editor-view {
       width: 100%;
       height: 100%;
@@ -150,7 +144,6 @@
 
     #script-input:focus { border-color: var(--accent); }
 
-    /* 프롬프터 재생 모드 */
     #prompter-view {
       display: none;
       width: 100%;
@@ -159,7 +152,6 @@
       overflow: hidden;
     }
 
-    /* 시선 가이드라인 */
     #eye-guide {
       position: absolute;
       top: 30%;
@@ -178,22 +170,13 @@
       padding: 0 16px;
     }
 
-    #eye-guide::before {
-      content: "▶";
-      color: var(--accent);
-      font-size: 20px;
-    }
-    #eye-guide::after {
-      content: "◀";
-      color: var(--accent);
-      font-size: 20px;
-    }
+    #eye-guide::before { content: "▶"; color: var(--accent); font-size: 20px; }
+    #eye-guide::after { content: "◀"; color: var(--accent); font-size: 20px; }
 
     #scroll-container {
       width: 100%;
       height: 100%;
       overflow-y: auto;
-      scroll-behavior: auto;
       padding: 30vh 12% 70vh 12%;
     }
 
@@ -209,12 +192,10 @@
       transition: transform 0.2s;
     }
 
-    /* 거울 모드 */
     .mirror-x { transform: scaleX(-1); }
     .mirror-y { transform: scaleY(-1); }
     .mirror-xy { transform: scale(-1, -1); }
 
-    /* 단어 스타일 */
     .word {
       transition: opacity 0.25s, color 0.2s;
       cursor: pointer;
@@ -230,7 +211,6 @@
       font-weight: 600;
     }
 
-    /* 카운트다운 오버레이 */
     #countdown-overlay {
       display: none;
       position: fixed;
@@ -244,12 +224,12 @@
       color: var(--accent);
     }
 
-    /* 상태 토스트 / 음성 인식 표시 */
     #status-bar {
       position: fixed;
       bottom: 16px;
       right: 16px;
-      background: rgba(24, 28, 34, 0.92);
+      max-width: 85vw;
+      background: rgba(24, 28, 34, 0.94);
       border: 1px solid var(--border);
       padding: 8px 14px;
       border-radius: 20px;
@@ -261,9 +241,17 @@
       gap: 10px;
     }
 
+    #status-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 55vw;
+    }
+
     .dot {
       width: 9px;
       height: 9px;
+      flex-shrink: 0;
       border-radius: 50%;
       background: #6b7280;
     }
@@ -278,7 +266,6 @@
       50% { opacity: 0.35; }
     }
 
-    /* 컨트롤 숨김 시 복구 버튼 */
     #show-header-btn {
       display: none;
       position: fixed;
@@ -288,11 +275,6 @@
       opacity: 0.65;
     }
     #show-header-btn:hover { opacity: 1; }
-
-    .shortcuts-hint {
-      font-size: 12px;
-      color: #6b7280;
-    }
   </style>
 </head>
 <body>
@@ -334,7 +316,6 @@
   <button id="show-header-btn">⚙️ 메뉴 보이기 (H)</button>
 
   <main>
-    <!-- 대본 편집 화면 -->
     <section id="editor-view">
       <div class="editor-info">
         <div>
@@ -345,7 +326,6 @@
       <textarea id="script-input" placeholder="여기에 방송 대본을 입력하거나 붙여넣으세요..."></textarea>
     </section>
 
-    <!-- 프롬프터 화면 -->
     <section id="prompter-view">
       <div id="eye-guide"></div>
       <div id="scroll-container">
@@ -363,7 +343,6 @@
   </div>
 
   <script>
-    // --- 기본 샘플 대본 ---
     const DEFAULT_SCRIPT = `[밝게 웃으며 카메라 응시]
 안녕하세요! 오늘은 제가 직접 만든 스마트 프롬프터로 방송 녹화를 진행해 보겠습니다.
 
@@ -376,7 +355,6 @@
 
 자, 그럼 지금부터 본격적인 촬영을 시작해 볼까요?`;
 
-    // --- DOM 요소 ---
     const topBar = document.getElementById('top-bar');
     const showHeaderBtn = document.getElementById('show-header-btn');
     const modeToggleBtn = document.getElementById('mode-toggle-btn');
@@ -414,12 +392,11 @@
     const statusText = document.getElementById('status-text');
     const recTimer = document.getElementById('rec-timer');
 
-    // --- 상태 변수 ---
     let isPrompterMode = false;
     let isPlaying = false;
     let isVoiceMode = false;
     let useCountdown = true;
-    let mirrorState = 0; // 0: 없음, 1: 좌우, 2: 상하, 3: 상하좌우
+    let mirrorState = 0;
 
     let scrollSpeed = 2.5;
     let virtualScrollTop = 0;
@@ -428,11 +405,16 @@
     let timerInterval = null;
     let elapsedSeconds = 0;
 
+    // 한국어 띄어쓰기 무시 추적용 데이터
     let wordElements = [];
+    let cleanScript = '';
+    let charToWordIdx = [];
+    let wordStartCharIdx = [];
     let currentWordIdx = 0;
+    let currentCharIdx = 0;
+    let lastScrolledOffsetTop = -1;
     let recognition = null;
 
-    // --- 초기화 (저장된 대본 불러오기) ---
     const savedScript = localStorage.getItem('smart_prompter_script');
     scriptInput.value = savedScript !== null ? savedScript : DEFAULT_SCRIPT;
     updateStats();
@@ -445,14 +427,12 @@
     function updateStats() {
       const text = scriptInput.value.replace(/\[.*?\]|\(.*?\)/g, '').trim();
       const charCount = text.replace(/\s+/g, '').length;
-      // 한국어 방송 평균 읽기 속도: 분당 약 330자
       const totalSec = Math.round((charCount / 330) * 60);
       const min = Math.floor(totalSec / 60);
       const sec = totalSec % 60;
       scriptStats.textContent = `${charCount}자 · 예상 약 ${min}분 ${sec}초`;
     }
 
-    // --- 파일 열기 / 저장 ---
     loadFileBtn.addEventListener('click', () => fileInput.click());
     fileInput.addEventListener('change', (e) => {
       const file = e.target.files[0];
@@ -476,7 +456,6 @@
       URL.revokeObjectURL(url);
     });
 
-    // --- 모드 전환 (편집 <-> 프롬프터) ---
     modeToggleBtn.addEventListener('click', () => {
       isPrompterMode = !isPrompterMode;
       if (isPrompterMode) {
@@ -511,14 +490,20 @@
       }
     });
 
-    // --- 대본을 단어 & 지시문으로 분해하여 렌더링 ---
+    function normalizeText(str) {
+      return str.replace(/[^가-힣a-zA-Z0-9]/g, '').toLowerCase();
+    }
+
     function buildPrompterText() {
       prompterText.innerHTML = '';
       wordElements = [];
+      cleanScript = '';
+      charToWordIdx = [];
+      wordStartCharIdx = [];
       currentWordIdx = 0;
+      currentCharIdx = 0;
 
       const raw = scriptInput.value;
-      // 대괄호/소괄호 지시문, 줄바꿈, 공백, 일반 단어를 분리
       const tokens = raw.split(/(\[[^\]]*\]|\([^)]*\)|\n|\s+)/);
 
       tokens.forEach((token) => {
@@ -537,8 +522,14 @@
           span.className = 'word';
           span.textContent = token;
           const idx = wordElements.length;
-          span.dataset.index = idx;
-          span.dataset.clean = normalizeText(token);
+          const clean = normalizeText(token);
+
+          wordStartCharIdx[idx] = cleanScript.length;
+          for (let c = 0; c < clean.length; c++) {
+            cleanScript += clean[c];
+            charToWordIdx.push(idx);
+          }
+
           span.addEventListener('click', () => jumpToWord(idx));
           prompterText.appendChild(span);
           wordElements.push(span);
@@ -546,14 +537,12 @@
       });
     }
 
-    function normalizeText(str) {
-      return str.replace(/[^가-힣a-zA-Z0-9]/g, '').toLowerCase();
-    }
-
     function jumpToWord(idx) {
       currentWordIdx = idx;
+      currentCharIdx = wordStartCharIdx[idx] || 0;
+      lastScrolledOffsetTop = -1;
       updateWordHighlight();
-      scrollToWord(idx);
+      scrollToWord(idx, true);
     }
 
     function updateWordHighlight() {
@@ -563,15 +552,18 @@
       });
     }
 
-    function scrollToWord(idx) {
+    function scrollToWord(idx, force = false) {
       const el = wordElements[idx];
       if (!el) return;
+      // 같은 줄이면 스크롤을 흔들지 않고, 줄이 바뀔 때만 부드럽게 이동
+      if (!force && Math.abs(el.offsetTop - lastScrolledOffsetTop) < 10) return;
+      lastScrolledOffsetTop = el.offsetTop;
+
       const targetY = el.offsetTop - scrollContainer.clientHeight * 0.28;
       scrollContainer.scrollTo({ top: Math.max(0, targetY), behavior: 'smooth' });
       virtualScrollTop = Math.max(0, targetY);
     }
 
-    // --- 자동 스크롤 ---
     function startAutoScroll() {
       if (isVoiceMode) stopVoiceRecognition();
       isPlaying = true;
@@ -601,7 +593,6 @@
       }
     }
 
-    // 사용자가 마우스 휠로 수동 스크롤 시 위치 동기화
     scrollContainer.addEventListener('scroll', () => {
       if (Math.abs(scrollContainer.scrollTop - virtualScrollTop) > 5) {
         virtualScrollTop = scrollContainer.scrollTop;
@@ -629,14 +620,11 @@
     }
 
     playBtn.addEventListener('click', () => {
-      if (isPlaying) {
-        stopAutoScroll();
-      } else {
-        runWithCountdown(startAutoScroll);
-      }
+      if (isPlaying) stopAutoScroll();
+      else runWithCountdown(startAutoScroll);
     });
 
-    // --- 음성 인식 자동 추적 (무료 Web Speech API) ---
+    // --- 업그레이드된 한국어 음성 추적 (v2: 띄어쓰기 무시 글자 흐름 매칭) ---
     function startVoiceRecognition() {
       const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!SpeechRecognition) {
@@ -656,64 +644,92 @@
         voiceBtn.textContent = '🎙️ 음성 추적 ON';
         voiceBtn.classList.add('danger');
         micDot.classList.add('listening');
-        statusText.textContent = '목소리 듣는 중... 대본을 읽어주세요';
+        statusText.textContent = '🎙️ 마이크 켜짐 - 대본을 읽어주세요';
         updateWordHighlight();
         startTimer();
       };
 
       recognition.onresult = (event) => {
-        let latestTranscript = '';
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          latestTranscript += event.results[i][0].transcript + ' ';
+        if (cleanScript.length === 0) return;
+
+        // 최근 인식된 문장(최대 2개 블록)을 합쳐서 분석
+        let rawTranscript = '';
+        const startIdx = Math.max(0, event.results.length - 2);
+        for (let i = startIdx; i < event.results.length; i++) {
+          rawTranscript += event.results[i][0].transcript + ' ';
         }
-        const spokenWords = latestTranscript
-          .trim()
-          .split(/\s+/)
-          .map(normalizeText)
-          .filter(w => w.length > 0);
+        rawTranscript = rawTranscript.trim();
 
-        if (spokenWords.length === 0) return;
+        // 화면 하단에 실시간으로 들린 말 표시
+        if (rawTranscript) {
+          const preview = rawTranscript.length > 26 ? '...' + rawTranscript.slice(-26) : rawTranscript;
+          statusText.textContent = `🎙️ "${preview}"`;
+        }
 
-        // 최근 말한 단어들(최대 6개)로 현재 위치 앞쪽 20단어 내에서 매칭
-        const recentSpoken = spokenWords.slice(-6);
-        const searchEnd = Math.min(wordElements.length, currentWordIdx + 20);
+        const cleanSpoken = normalizeText(rawTranscript);
+        if (cleanSpoken.length < 2) return;
 
-        let bestMatchIdx = -1;
-        for (const spoken of recentSpoken) {
-          for (let i = currentWordIdx; i < searchEnd; i++) {
-            const target = wordElements[i].dataset.clean;
-            if (!target) continue;
+        // 현재 위치 기준 앞쪽 75글자 범위 내에서 매칭 검색
+        const windowStart = currentCharIdx;
+        const windowEnd = Math.min(cleanScript.length, currentCharIdx + 75);
+        const windowStr = cleanScript.slice(windowStart, windowEnd);
 
-            // 정확 일치 또는 한국어 조사 차이를 고려한 앞 2글자 이상 포함 일치
-            const isExact = spoken === target;
-            const isPartial =
-              spoken.length >= 2 &&
-              target.length >= 2 &&
-              (target.startsWith(spoken.slice(0, 2)) || spoken.startsWith(target.slice(0, 2)));
+        let matchedEndChar = -1;
 
-            if (isExact || isPartial) {
-              if (i > bestMatchIdx) bestMatchIdx = i;
-              break;
+        // 1순위: 방금 말한 끝부분에서 5글자 -> 4글자 -> 3글자 덩어리 일치 검색
+        outer:
+        for (const len of [5, 4, 3]) {
+          for (let offset = 0; offset <= 3; offset++) {
+            const endPos = cleanSpoken.length - offset;
+            const startPos = endPos - len;
+            if (startPos < 0) continue;
+
+            const chunk = cleanSpoken.slice(startPos, endPos);
+            const foundPos = windowStr.indexOf(chunk);
+            if (foundPos !== -1) {
+              matchedEndChar = windowStart + foundPos + len;
+              break outer;
             }
           }
         }
 
-        if (bestMatchIdx !== -1 && bestMatchIdx >= currentWordIdx) {
-          currentWordIdx = Math.min(wordElements.length - 1, bestMatchIdx + 1);
-          updateWordHighlight();
-          scrollToWord(currentWordIdx);
+        // 2순위: 짧은 2글자 단어는 바로 앞 18글자 이내에서만 안전하게 매칭
+        if (matchedEndChar === -1 && cleanSpoken.length >= 2) {
+          const shortWindow = windowStr.slice(0, 18);
+          const chunk2 = cleanSpoken.slice(-2);
+          const foundPos = shortWindow.indexOf(chunk2);
+          if (foundPos !== -1) {
+            matchedEndChar = windowStart + foundPos + 2;
+          }
+        }
+
+        if (matchedEndChar > currentCharIdx) {
+          currentCharIdx = Math.min(cleanScript.length - 1, matchedEndChar);
+          const nextWordIdx = charToWordIdx[currentCharIdx];
+          if (nextWordIdx !== undefined && nextWordIdx !== currentWordIdx) {
+            currentWordIdx = nextWordIdx;
+            updateWordHighlight();
+            scrollToWord(currentWordIdx);
+          }
         }
       };
 
       recognition.onerror = (event) => {
         if (event.error === 'not-allowed') {
-          alert('마이크 권한이 거부되었습니다. 주소창 왼쪽 자물쇠 아이콘에서 마이크를 허용해 주세요.\n(내 컴퓨터 파일로 바로 연 경우, 무료 웹 호스팅에 올려서 열면 해결됩니다.)');
+          statusText.textContent = '⚠️ 마이크 권한이 차단되었습니다';
+          alert('마이크 권한을 허용해 주세요. (주소창 왼쪽 자물쇠/설정 아이콘 → 마이크 허용)');
           stopVoiceRecognition();
+        } else if (event.error === 'no-speech') {
+          // 조용할 때 발생하는 정상 이벤트이므로 무시
+        } else if (event.error === 'audio-capture') {
+          statusText.textContent = '⚠️ 연결된 마이크를 찾을 수 없습니다';
+          stopVoiceRecognition();
+        } else {
+          statusText.textContent = `⚠️ 음성 인식 오류: ${event.error}`;
         }
       };
 
       recognition.onend = () => {
-        // 음성 모드가 켜져 있으면 끊겨도 자동 재시작
         if (isVoiceMode) {
           try { recognition.start(); } catch (e) {}
         }
@@ -722,7 +738,7 @@
       try {
         recognition.start();
       } catch (e) {
-        alert('음성 인식을 시작할 수 없습니다.');
+        statusText.textContent = '⚠️ 음성 인식 시작 실패';
       }
     }
 
@@ -742,14 +758,10 @@
     }
 
     voiceBtn.addEventListener('click', () => {
-      if (isVoiceMode) {
-        stopVoiceRecognition();
-      } else {
-        startVoiceRecognition();
-      }
+      if (isVoiceMode) stopVoiceRecognition();
+      else startVoiceRecognition();
     });
 
-    // --- 타이머 ---
     function startTimer() {
       if (timerInterval) return;
       timerInterval = setInterval(() => {
@@ -765,12 +777,13 @@
       timerInterval = null;
     }
 
-    // --- 리셋 ---
     function resetPrompter() {
       stopAutoScroll();
       scrollContainer.scrollTop = 0;
       virtualScrollTop = 0;
       currentWordIdx = 0;
+      currentCharIdx = 0;
+      lastScrolledOffsetTop = -1;
       elapsedSeconds = 0;
       recTimer.textContent = '00:00';
       updateWordHighlight();
@@ -778,7 +791,6 @@
 
     resetBtn.addEventListener('click', resetPrompter);
 
-    // --- 슬라이더 & 옵션 설정 ---
     speedRange.addEventListener('input', () => {
       scrollSpeed = parseFloat(speedRange.value);
       speedVal.textContent = scrollSpeed;
@@ -822,11 +834,8 @@
     });
 
     fullscreenBtn.addEventListener('click', () => {
-      if (!document.fullscreenElement) {
-        document.documentElement.requestFullscreen();
-      } else {
-        document.exitFullscreen();
-      }
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen();
+      else document.exitFullscreen();
     });
 
     function toggleHeaderBar() {
@@ -837,7 +846,6 @@
     hideBarBtn.addEventListener('click', toggleHeaderBar);
     showHeaderBtn.addEventListener('click', toggleHeaderBar);
 
-    // --- 키보드 단축키 ---
     document.addEventListener('keydown', (e) => {
       if (!isPrompterMode) return;
       if (document.activeElement.tagName === 'TEXTAREA') return;
