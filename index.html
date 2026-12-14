@@ -157,7 +157,6 @@
       overflow: hidden;
     }
 
-    /* 시선 가이드라인: 글자 크기에 맞춰 높이 자동 조정 */
     #eye-guide {
       position: absolute;
       top: 30%;
@@ -338,18 +337,9 @@
     }
     .modal-close:hover { color: #fff; background: #262c36; }
 
-    /* 📱 모바일 최적화 */
     @media (max-width: 768px) {
-      header {
-        padding: 8px 10px;
-        gap: 6px;
-      }
-
-      button {
-        padding: 6px 9px;
-        font-size: 12px;
-      }
-
+      header { padding: 8px 10px; gap: 6px; }
+      button { padding: 6px 9px; font-size: 12px; }
       .desktop-only-label { display: none; }
 
       #prompter-controls {
@@ -358,30 +348,12 @@
         border-top: 1px solid var(--border);
         display: none !important;
       }
+      #prompter-controls.mobile-open { display: flex !important; }
 
-      #prompter-controls.mobile-open {
-        display: flex !important;
-      }
-
-      #scroll-container {
-        padding-left: 8%;
-        padding-right: 8%;
-      }
-
-      #eye-guide {
-        padding: 0 4px;
-      }
-
-      #eye-guide::before, #eye-guide::after {
-        font-size: 12px;
-      }
-
-      #status-bar {
-        bottom: 10px;
-        right: 10px;
-        padding: 5px 10px;
-        font-size: 11px;
-      }
+      #scroll-container { padding-left: 8%; padding-right: 8%; }
+      #eye-guide { padding: 0 4px; }
+      #eye-guide::before, #eye-guide::after { font-size: 12px; }
+      #status-bar { bottom: 10px; right: 10px; padding: 5px 10px; font-size: 11px; }
     }
   </style>
 </head>
@@ -515,6 +487,9 @@
       '니다', '니까', '까요', '에서', '으로', '하고', '하는', '있는', '없는', '까지', '부터'
     ]);
 
+    const BARRIER_CHAR = '§';
+    const BARRIER_BLOCK = '§§§§§§§§§§'; // 문단/지시문 경계벽 (10글자)
+
     const topBar = document.getElementById('top-bar');
     const showHeaderBtn = document.getElementById('show-header-btn');
     const modeToggleBtn = document.getElementById('mode-toggle-btn');
@@ -561,7 +536,6 @@
 
     const isMobile = () => window.innerWidth <= 768;
 
-    // 모바일 기본 글자 크기 및 여백 최적화
     function applyInitialResponsiveDefaults() {
       if (isMobile()) {
         sizeRange.value = 26;
@@ -578,7 +552,6 @@
       const num = parseInt(val, 10);
       prompterText.style.fontSize = `${num}px`;
       sizeVal.textContent = num;
-      // 시선 가이드 바 높이를 글자 크기의 1.55배로 정확히 맞춤
       eyeGuide.style.height = `${Math.round(num * 1.55)}px`;
     }
 
@@ -593,7 +566,6 @@
     mobileSettingsBtn.addEventListener('click', () => {
       const opened = prompterControls.classList.toggle('mobile-open');
       mobileSettingsBtn.classList.toggle('active', opened);
-      // 상단 바 높이가 바뀌었으니 현재 단어 재정렬
       setTimeout(() => {
         if (isPrompterMode) scrollToWord(currentWordIdx, true);
       }, 60);
@@ -728,6 +700,15 @@
       return str.replace(/[^가-힣a-zA-Z0-9]/g, '').toLowerCase();
     }
 
+    function appendBarrier() {
+      if (cleanScript.length > 0 && !cleanScript.endsWith(BARRIER_CHAR)) {
+        for (let b = 0; b < BARRIER_BLOCK.length; b++) {
+          cleanScript += BARRIER_CHAR;
+          charToWordIdx.push(-1);
+        }
+      }
+    }
+
     function buildPrompterText() {
       prompterText.innerHTML = '';
       wordElements = [];
@@ -738,11 +719,16 @@
       currentCharIdx = 0;
 
       const raw = scriptInput.value;
-      const tokens = raw.split(/(\[[^\]]*\]|\([^)]*\)|\n|\s+)/);
+      const tokens = raw.split(/(\[[^\]]*\]|\([^)]*\)|\n[ \t]*\n|\n|\s+)/);
 
       tokens.forEach((token) => {
         if (!token) return;
-        if (token === '\n') {
+        if (/^\n[ \t]*\n$/.test(token)) {
+          // 빈 줄(문단 바뀜) -> 경계벽 삽입
+          prompterText.appendChild(document.createElement('br'));
+          prompterText.appendChild(document.createElement('br'));
+          appendBarrier();
+        } else if (token === '\n') {
           prompterText.appendChild(document.createElement('br'));
         } else if (/^\s+$/.test(token)) {
           prompterText.appendChild(document.createTextNode(token));
@@ -751,6 +737,8 @@
           span.className = 'cue';
           span.textContent = token;
           prompterText.appendChild(span);
+          // 지시문 위치 -> 경계벽 삽입
+          appendBarrier();
         } else {
           const span = document.createElement('span');
           span.className = 'word';
@@ -787,7 +775,6 @@
       });
     }
 
-    // 🎯 현재 단어의 정중앙을 투명 바(#eye-guide)의 정중앙에 픽셀 단위로 정확히 정렬
     function scrollToWord(idx, force = false) {
       const el = wordElements[idx];
       if (!el) return;
@@ -865,6 +852,7 @@
       else runWithCountdown(startAutoScroll);
     });
 
+    // --- v4 문단 경계벽 + 중복 문구 오점프 차단 엔진 ---
     function startVoiceRecognition() {
       const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!SpeechRecognition) {
@@ -906,16 +894,18 @@
         if (cleanSpoken === prevCleanSpoken) return;
         prevCleanSpoken = cleanSpoken;
 
-        const behindStart = Math.max(0, currentCharIdx - 16);
-        const behindStr = cleanScript.slice(behindStart, currentCharIdx);
-        const tail4 = cleanSpoken.slice(-4);
-        if (tail4.length === 4 && behindStr.includes(tail4)) return;
+        // 현재 위치가 문단 끝(경계벽 앞)에 도달했다면 다음 문단 시작점으로 탐색 기준 이동
+        let searchStart = currentCharIdx;
+        while (searchStart < cleanScript.length && cleanScript[searchStart] === BARRIER_CHAR) {
+          searchStart++;
+        }
 
-        const nearEnd = Math.min(cleanScript.length, currentCharIdx + 26);
-        const nearStr = cleanScript.slice(currentCharIdx, nearEnd);
+        // 방금 읽고 지나간 직전 18글자 구간 (중복 단어 재점프 방지용)
+        const behindStart = Math.max(0, currentCharIdx - 18);
+        const behindStr = cleanScript.slice(behindStart, currentCharIdx).replace(/§/g, '');
 
-        const farEnd = Math.min(cleanScript.length, currentCharIdx + 45);
-        const farStr = cleanScript.slice(currentCharIdx, farEnd);
+        const nearStr = cleanScript.slice(searchStart, Math.min(cleanScript.length, searchStart + 16));
+        const farStr = cleanScript.slice(searchStart, Math.min(cleanScript.length, searchStart + 24));
 
         let matchedEndChar = -1;
 
@@ -933,7 +923,10 @@
             const foundPos = searchStr.indexOf(chunk);
 
             if (foundPos !== -1) {
-              matchedEndChar = currentCharIdx + foundPos + len;
+              // 방금 읽은 단어와 똑같은 단어가 멀리(5글자 초과) 떨어져 있으면 중복 문구 오점프 차단!
+              if (foundPos > 5 && behindStr.includes(chunk)) continue;
+
+              matchedEndChar = searchStart + foundPos + len;
               break outer;
             }
           }
@@ -941,19 +934,24 @@
 
         if (matchedEndChar === -1 && cleanSpoken.length >= 2) {
           const chunk2 = cleanSpoken.slice(-2);
-          if (!COMMON_ENDINGS.has(chunk2)) {
-            const veryNear = nearStr.slice(0, 10);
+          if (!COMMON_ENDINGS.has(chunk2) && !behindStr.includes(chunk2)) {
+            const veryNear = nearStr.slice(0, 8);
             const foundPos = veryNear.indexOf(chunk2);
             if (foundPos !== -1) {
-              matchedEndChar = currentCharIdx + foundPos + 2;
+              matchedEndChar = searchStart + foundPos + 2;
             }
           }
         }
 
         if (matchedEndChar > currentCharIdx) {
           currentCharIdx = Math.min(cleanScript.length - 1, matchedEndChar);
-          const nextWordIdx = charToWordIdx[currentCharIdx];
-          if (nextWordIdx !== undefined && nextWordIdx !== currentWordIdx) {
+          // 매칭 끝점이 경계벽 위라면 바로 앞/뒤의 유효한 단어로 정렬
+          let lookupIdx = currentCharIdx;
+          while (lookupIdx < charToWordIdx.length && charToWordIdx[lookupIdx] === -1) {
+            lookupIdx++;
+          }
+          const nextWordIdx = charToWordIdx[lookupIdx];
+          if (nextWordIdx !== undefined && nextWordIdx !== -1 && nextWordIdx !== currentWordIdx) {
             currentWordIdx = nextWordIdx;
             updateWordHighlight();
             scrollToWord(currentWordIdx);
